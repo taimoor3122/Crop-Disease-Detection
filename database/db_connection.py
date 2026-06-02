@@ -254,6 +254,52 @@ def get_all_users():
         conn.close()
 
 
+def get_all_users_paginated(limit=20, offset=0):
+    """Get paginated users (admin)."""
+    conn = get_connection()
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT user_id, full_name, email, user_type, phone, location, created_at FROM users ORDER BY created_at DESC LIMIT %s OFFSET %s",
+            (limit, offset)
+        )
+        return cursor.fetchall()
+    finally:
+        conn.close()
+
+
+def update_user(user_id, **kwargs):
+    """Update user by id. Allowed fields: full_name, email, phone, location, user_type."""
+    allowed = {'full_name', 'email', 'phone', 'location', 'user_type'}
+    updates = [(k, v) for k, v in kwargs.items() if k in allowed and v is not None]
+    if not updates:
+        return False
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        set_clause = ', '.join(f"{k} = %s" for k, _ in updates)
+        values = [v for _, v in updates] + [user_id]
+        cursor.execute(f"UPDATE users SET {set_clause} WHERE user_id = %s", values)
+        return cursor.rowcount > 0
+    except Error as e:
+        if e.errno == 1062:  # Duplicate email
+            return None
+        raise
+    finally:
+        conn.close()
+
+
+def delete_user(user_id):
+    """Delete user by id. Returns True if deleted, False otherwise."""
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM users WHERE user_id = %s", (user_id,))
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
 def get_disease_by_id(disease_id):
     """Get disease by id or None."""
     conn = get_connection()
@@ -315,5 +361,160 @@ def delete_disease(disease_id):
         cursor = conn.cursor()
         cursor.execute("DELETE FROM diseases WHERE disease_id = %s", (disease_id,))
         return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+# Search and Filter Functions for Phase 5
+def search_users(search_term=None, user_type=None, limit=20, offset=0):
+    """Search users by name/email and optionally filter by user type. Returns paginated list."""
+    conn = get_connection()
+    try:
+        cursor = conn.cursor(dictionary=True)
+        query = "SELECT user_id, full_name, email, user_type, phone, location, created_at FROM users WHERE 1=1"
+        params = []
+        
+        if search_term:
+            query += " AND (full_name LIKE %s OR email LIKE %s)"
+            search_pattern = f"%{search_term}%"
+            params.extend([search_pattern, search_pattern])
+        
+        if user_type:
+            query += " AND user_type = %s"
+            params.append(user_type)
+        
+        query += " ORDER BY created_at DESC LIMIT %s OFFSET %s"
+        params.extend([limit, offset])
+        
+        cursor.execute(query, params)
+        return cursor.fetchall()
+    finally:
+        conn.close()
+
+
+def count_search_users(search_term=None, user_type=None):
+    """Count users matching search criteria."""
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        query = "SELECT COUNT(*) FROM users WHERE 1=1"
+        params = []
+        
+        if search_term:
+            query += " AND (full_name LIKE %s OR email LIKE %s)"
+            search_pattern = f"%{search_term}%"
+            params.extend([search_pattern, search_pattern])
+        
+        if user_type:
+            query += " AND user_type = %s"
+            params.append(user_type)
+        
+        cursor.execute(query, params)
+        return cursor.fetchone()[0]
+    finally:
+        conn.close()
+
+
+def search_diseases(search_term=None, crop_type=None, limit=20, offset=0):
+    """Search diseases by name and optionally filter by crop type. Returns paginated list."""
+    conn = get_connection()
+    try:
+        cursor = conn.cursor(dictionary=True)
+        query = "SELECT * FROM diseases WHERE 1=1"
+        params = []
+        
+        if search_term:
+            query += " AND disease_name LIKE %s"
+            params.append(f"%{search_term}%")
+        
+        if crop_type:
+            query += " AND crop_type = %s"
+            params.append(crop_type)
+        
+        query += " ORDER BY crop_type, disease_name LIMIT %s OFFSET %s"
+        params.extend([limit, offset])
+        
+        cursor.execute(query, params)
+        return cursor.fetchall()
+    finally:
+        conn.close()
+
+
+def count_search_diseases(search_term=None, crop_type=None):
+    """Count diseases matching search criteria."""
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        query = "SELECT COUNT(*) FROM diseases WHERE 1=1"
+        params = []
+        
+        if search_term:
+            query += " AND disease_name LIKE %s"
+            params.append(f"%{search_term}%")
+        
+        if crop_type:
+            query += " AND crop_type = %s"
+            params.append(crop_type)
+        
+        cursor.execute(query, params)
+        return cursor.fetchone()[0]
+    finally:
+        conn.close()
+
+
+def search_predictions(search_term=None, start_date=None, end_date=None, limit=20, offset=0):
+    """Search predictions by disease name and optionally filter by date range. Returns paginated list."""
+    conn = get_connection()
+    try:
+        cursor = conn.cursor(dictionary=True)
+        query = """SELECT p.*, u.full_name, u.email FROM predictions p
+                   JOIN users u ON p.user_id = u.user_id
+                   WHERE 1=1"""
+        params = []
+        
+        if search_term:
+            query += " AND p.predicted_disease LIKE %s"
+            params.append(f"%{search_term}%")
+        
+        if start_date:
+            query += " AND DATE(p.prediction_date) >= %s"
+            params.append(start_date)
+        
+        if end_date:
+            query += " AND DATE(p.prediction_date) <= %s"
+            params.append(end_date)
+        
+        query += " ORDER BY p.prediction_date DESC LIMIT %s OFFSET %s"
+        params.extend([limit, offset])
+        
+        cursor.execute(query, params)
+        return cursor.fetchall()
+    finally:
+        conn.close()
+
+
+def count_search_predictions(search_term=None, start_date=None, end_date=None):
+    """Count predictions matching search criteria."""
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        query = """SELECT COUNT(*) FROM predictions p
+                   WHERE 1=1"""
+        params = []
+        
+        if search_term:
+            query += " AND p.predicted_disease LIKE %s"
+            params.append(f"%{search_term}%")
+        
+        if start_date:
+            query += " AND DATE(p.prediction_date) >= %s"
+            params.append(start_date)
+        
+        if end_date:
+            query += " AND DATE(p.prediction_date) <= %s"
+            params.append(end_date)
+        
+        cursor.execute(query, params)
+        return cursor.fetchone()[0]
     finally:
         conn.close()

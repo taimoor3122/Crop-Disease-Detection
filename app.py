@@ -112,6 +112,29 @@ def login():
     return render_template('login.html')
 
 
+@app.route('/admin/login', methods=['GET', 'POST'])
+def admin_login():
+    if current_user.is_authenticated:
+        if current_user.is_admin:
+            return redirect(url_for('admin_dashboard'))
+        else:
+            return redirect(url_for('dashboard'))
+    if request.method == 'POST':
+        email = request.form.get('email', '').strip().lower()
+        password = request.form.get('password')
+        user_row = db.get_user_by_email(email)
+        if user_row and check_password_hash(user_row['password'], password):
+            if user_row['user_type'] == 'admin':
+                user = User(user_row['user_id'], user_row['email'], user_row['user_type'])
+                login_user(user)
+                return redirect(url_for('admin_dashboard'))
+            else:
+                flash('This account is not an admin account. Please use regular login.', 'danger')
+        else:
+            flash('Invalid email or password.', 'danger')
+    return render_template('admin_login.html')
+
+
 @app.route('/logout')
 @login_required
 def logout():
@@ -233,32 +256,92 @@ def admin_metrics():
 @admin_required
 def admin_predictions():
     page = request.args.get('page', 1, type=int)
+    search_term = request.args.get('search', '', type=str).strip()
+    start_date = request.args.get('start_date', '', type=str).strip()
+    end_date = request.args.get('end_date', '', type=str).strip()
     per_page = 20
     offset = (page - 1) * per_page
-    predictions = db.get_all_predictions(limit=per_page, offset=offset)
-    total = db.get_prediction_count()
+    
+    # Use search function if search term or date filter is provided
+    if search_term or start_date or end_date:
+        predictions = db.search_predictions(search_term=search_term or None, 
+                                          start_date=start_date or None,
+                                          end_date=end_date or None,
+                                          limit=per_page, offset=offset)
+        total = db.count_search_predictions(search_term=search_term or None,
+                                           start_date=start_date or None,
+                                           end_date=end_date or None)
+    else:
+        predictions = db.get_all_predictions(limit=per_page, offset=offset)
+        total = db.get_prediction_count()
+    
     pages = (total + per_page - 1) // per_page
     return render_template('admin/predictions.html',
                            predictions=predictions,
                            page=page,
                            pages=pages,
-                           total=total)
+                           total=total,
+                           search_term=search_term,
+                           start_date=start_date,
+                           end_date=end_date)
 
 
 @app.route('/admin/users')
 @login_required
 @admin_required
 def admin_users():
-    users = db.get_all_users()
-    return render_template('admin/users.html', users=users)
+    page = request.args.get('page', 1, type=int)
+    search_term = request.args.get('search', '', type=str).strip()
+    user_type = request.args.get('user_type', '', type=str).strip()
+    per_page = 20
+    offset = (page - 1) * per_page
+    
+    # Use search function if search term or filter is provided
+    if search_term or user_type:
+        users = db.search_users(search_term=search_term or None, user_type=user_type or None, limit=per_page, offset=offset)
+        total = db.count_search_users(search_term=search_term or None, user_type=user_type or None)
+    else:
+        users = db.get_all_users_paginated(limit=per_page, offset=offset)
+        total = db.get_user_count()
+    
+    pages = (total + per_page - 1) // per_page
+    return render_template('admin/users.html',
+                           users=users,
+                           page=page,
+                           pages=pages,
+                           total=total,
+                           search_term=search_term,
+                           user_type=user_type)
 
 
 @app.route('/admin/diseases')
 @login_required
 @admin_required
 def admin_diseases():
-    diseases = db.get_all_diseases()
-    return render_template('admin/diseases.html', diseases=diseases)
+    page = request.args.get('page', 1, type=int)
+    search_term = request.args.get('search', '', type=str).strip()
+    crop_type = request.args.get('crop_type', '', type=str).strip()
+    per_page = 20
+    offset = (page - 1) * per_page
+    
+    # Use search function if search term or filter is provided
+    if search_term or crop_type:
+        diseases = db.search_diseases(search_term=search_term or None, crop_type=crop_type or None, limit=per_page, offset=offset)
+        total = db.count_search_diseases(search_term=search_term or None, crop_type=crop_type or None)
+    else:
+        diseases = db.get_all_diseases()
+        total = len(diseases)
+        # Manually slice for pagination if no search
+        diseases = diseases[offset:offset+per_page]
+    
+    pages = (total + per_page - 1) // per_page
+    return render_template('admin/diseases.html', 
+                           diseases=diseases, 
+                           page=page, 
+                           pages=pages, 
+                           total=total,
+                           search_term=search_term,
+                           crop_type=crop_type)
 
 
 @app.route('/admin/diseases/add', methods=['GET', 'POST'])
@@ -315,6 +398,53 @@ def admin_disease_delete(disease_id):
     else:
         flash('Failed to delete.', 'danger')
     return redirect(url_for('admin_diseases'))
+
+
+# User Management Routes
+@app.route('/admin/users/edit/<int:user_id>', methods=['GET', 'POST'])
+@login_required
+@admin_required
+def admin_user_edit(user_id):
+    user = db.get_user_by_id(user_id)
+    if not user:
+        flash('User not found.', 'danger')
+        return redirect(url_for('admin_users'))
+    if request.method == 'POST':
+        full_name = request.form.get('full_name', '').strip()
+        email = request.form.get('email', '').strip().lower()
+        phone = request.form.get('phone', '').strip()
+        location = request.form.get('location', '').strip()
+        user_type = request.form.get('user_type', 'farmer')
+        result = db.update_user(
+            user_id,
+            full_name=full_name,
+            email=email,
+            phone=phone,
+            location=location,
+            user_type=user_type,
+        )
+        if result is None:
+            flash('Email already in use.', 'danger')
+        elif result:
+            flash('User updated.', 'success')
+            return redirect(url_for('admin_users'))
+        else:
+            flash('No changes made.', 'info')
+    return render_template('admin/user_form.html', user=user)
+
+
+@app.route('/admin/users/delete/<int:user_id>', methods=['POST'])
+@login_required
+@admin_required
+def admin_user_delete(user_id):
+    if user_id == current_user.id:
+        flash('You cannot delete your own account.', 'danger')
+        return redirect(url_for('admin_users'))
+    if db.delete_user(user_id):
+        flash('User deleted.', 'success')
+    else:
+        flash('Failed to delete user.', 'danger')
+    return redirect(url_for('admin_users'))
 
 
 # Static files for uploads

@@ -1,31 +1,141 @@
-{% extends "base.html" %}
-{% block title %}Users - Admin{% endblock %}
-{% block content %}
-<h2 class="mb-4">Users</h2>
-<div class="table-responsive">
-    <table class="table table-hover">
-        <thead>
-            <tr>
-                <th>ID</th>
-                <th>Name</th>
-                <th>Email</th>
-                <th>Type</th>
-                <th>Location</th>
-                <th>Joined</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for u in users %}
-            <tr>
-                <td>{{ u.user_id }}</td>
-                <td>{{ u.full_name or '-' }}</td>
-                <td>{{ u.email }}</td>
-                <td><span class="badge bg-{{ 'danger' if u.user_type == 'admin' else 'secondary' }}">{{ u.user_type }}</span></td>
-                <td>{{ u.location or '-' }}</td>
-                <td>{{ u.created_at.strftime('%Y-%m-%d') if u.created_at else '-' }}</td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
+{% extends "base.html" %} {% block title %}Users - Admin{% endblock %} {% block
+content %}
+<h2 class="mb-4">Users ({{ total }})</h2>
+
+<!-- Search & Filter Form -->
+<div class="card mb-4">
+  <div class="card-body">
+    <form method="GET" action="{{ url_for('admin_users') }}" class="row g-3">
+      <div class="col-md-5">
+        <input
+          type="text"
+          name="search"
+          class="form-control"
+          placeholder="Search by name or email..."
+          value="{{ search_term }}"
+        />
+      </div>
+      <div class="col-md-4">
+        <select name="user_type" class="form-select">
+          <option value="">All User Types</option>
+          <option
+            value="farmer"
+            {%
+            if
+            user_type=""
+            ="farmer"
+            %}selected{%
+            endif
+            %}
+          >
+            Farmer
+          </option>
+          <option
+            value="admin"
+            {%
+            if
+            user_type=""
+            ="admin"
+            %}selected{%
+            endif
+            %}
+          >
+            Admin
+          </option>
+        </select>
+      </div>
+      <div class="col-md-3">
+        <button type="submit" class="btn btn-primary w-100">🔍 Search</button>
+        <a
+          href="{{ url_for('admin_users') }}"
+          class="btn btn-secondary w-100 mt-2"
+          >Clear</a
+        >
+      </div>
+    </form>
+  </div>
 </div>
+
+<div class="table-responsive">
+  <table class="table table-hover">
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Name</th>
+        <th>Email</th>
+        <th>Type</th>
+        <th>Location</th>
+        <th>Joined</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for u in users %}
+      <tr>
+        <td>{{ u.user_id }}</td>
+        <td>{{ u.full_name or '-' }}</td>
+        <td>{{ u.email }}</td>
+        <td>
+          <span
+            class="badge bg-{{ 'danger' if u.user_type == 'admin' else 'secondary' }}"
+            >{{ u.user_type }}</span
+          >
+        </td>
+        <td>{{ u.location or '-' }}</td>
+        <td>
+          {{ u.created_at.strftime('%Y-%m-%d') if u.created_at else '-' }}
+        </td>
+        <td>
+          <a
+            href="{{ url_for('admin_user_edit', user_id=u.user_id) }}"
+            class="btn btn-sm btn-outline-primary"
+            >Edit</a
+          >
+          {% if u.user_id != current_user.id %}
+          <form
+            method="POST"
+            action="{{ url_for('admin_user_delete', user_id=u.user_id) }}"
+            class="d-inline"
+            onsubmit="
+              return confirm('Delete this user? This action cannot be undone.');
+            "
+          >
+            <button type="submit" class="btn btn-sm btn-outline-danger">
+              Delete
+            </button>
+          </form>
+          {% else %}
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-danger"
+            disabled
+            title="Cannot delete your own account"
+          >
+            Delete
+          </button>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if pages > 1 %}
+<nav>
+  <ul class="pagination">
+    {% for i in range(1, pages + 1) %}
+    <li class="page-item {{ 'active' if i == page else '' }}">
+      <a
+        class="page-link"
+        href="{{ url_for('admin_users', page=i, search=search_term, user_type=user_type) }}"
+        >{{ i }}</a
+      >
+    </li>
+    {% endfor %}
+  </ul>
+</nav>
+{% endif %}
+<p class="text-muted">
+  Total: {{ total }} users | Page {{ page }} of {{ pages }}
+</p>
 {% endblock %}
